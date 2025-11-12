@@ -1,0 +1,8 @@
+*.json
+*.parquet
+*.png
+*.svg
+*.qgz
+data/
+overture*/
+

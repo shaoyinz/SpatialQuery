@@ -1,0 +1,7 @@
+duckdb
+h3
+pyarrow
+pandas
+overturemaps
+adlfs
+psutil
