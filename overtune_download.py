@@ -17,24 +17,41 @@ import time
 import psutil
 import os
 from datetime import datetime
+import logging
+
+# Configure logging to write to log/ folder
+log_dir = Path("log")
+log_dir.mkdir(exist_ok=True)
+log_file = log_dir / f"overture_download_{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler(log_file),
+        logging.StreamHandler()  # Also print to console
+    ]
+)
+
+logger = logging.getLogger(__name__)
 
 
 def setup_environment():
     """
     Setup instructions for working with Overture Maps
     """
-    print("""
+    logger.info("""
     === SETUP INSTRUCTIONS ===
-    
+
     1. Install required packages:
        pip install duckdb h3 pyarrow pandas
        pip install overturemaps  # Official Overture Maps Python client
-    
+
     2. Alternatively, use DuckDB directly to query Overture data from S3:
        - No download needed
        - Query directly from cloud storage
        - Use spatial filters
-    
+
     3. For Azure access (matching your current workflow):
        pip install adlfs  # Azure Data Lake Storage
     """)
@@ -49,7 +66,7 @@ def download_overture_with_duckdb(bbox, output_file="overture_sample.parquet"):
         bbox: (min_lon, min_lat, max_lon, max_lat)
         output_file: Output parquet file path
     """
-    print(f"Downloading Overture Maps buildings data for bbox: {bbox}...")
+    logger.info(f"Downloading Overture Maps buildings data for bbox: {bbox}...")
 
     con = duckdb.connect()
     con.execute("INSTALL spatial;")
@@ -87,14 +104,14 @@ def download_overture_with_duckdb(bbox, output_file="overture_sample.parquet"):
         con.execute(f"SELECT COUNT(*) as count FROM read_parquet('{output_file}')")
         result = con.fetchone()
         count = result[0] if result else 0
-        print(f"✓ Downloaded {count} buildings to {output_file}")
+        logger.info(f"✓ Downloaded {count} buildings to {output_file}")
     except Exception as e:
-        print(f"Error downloading: {e}")
-        print("\nTroubleshooting:")
-        print("1. Check internet connection and S3 access")
-        print("2. Verify bbox coordinates (min_lon, min_lat, max_lon, max_lat)")
-        print("3. Overture Maps schema: https://docs.overturemaps.org/")
-        print("4. Try with a smaller bbox first")
+        logger.error(f"Error downloading: {e}")
+        logger.info("\nTroubleshooting:")
+        logger.info("1. Check internet connection and S3 access")
+        logger.info("2. Verify bbox coordinates (min_lon, min_lat, max_lon, max_lat)")
+        logger.info("3. Overture Maps schema: https://docs.overturemaps.org/")
+        logger.info("4. Try with a smaller bbox first")
     finally:
         con.close()
 
@@ -118,10 +135,10 @@ def download_paris_buildings(output_file="paris_buildings.parquet"):
     # Comprehensive bbox for entire Paris (plus some margin)
     paris_bbox = (2.225, 48.815, 2.469, 48.902)
 
-    print("\n" + "="*70)
-    print("DOWNLOADING ALL BUILDINGS WITHIN PARIS")
-    print("="*70)
-    print(f"Bounding box (minLon, minLat, maxLon, maxLat): {paris_bbox}")
+    logger.info("\n" + "="*70)
+    logger.info("DOWNLOADING ALL BUILDINGS WITHIN PARIS")
+    logger.info("="*70)
+    logger.info(f"Bounding box (minLon, minLat, maxLon, maxLat): {paris_bbox}")
 
     return download_overture_with_duckdb(paris_bbox, output_file)
 
@@ -141,10 +158,10 @@ def download_france_buildings(output_file="france_buildings.parquet"):
     
     france_bbox = (-5.142, 41.333, 9.662, 51.089)
 
-    print("\n" + "="*70)
-    print("DOWNLOADING ALL BUILDINGS WITHIN FRANCE")
-    print("="*70)
-    print(f"Bounding box (minLon, minLat, maxLon, maxLat): {france_bbox}")
+    logger.info("\n" + "="*70)
+    logger.info("DOWNLOADING ALL BUILDINGS WITHIN FRANCE")
+    logger.info("="*70)
+    logger.info(f"Bounding box (minLon, minLat, maxLon, maxLat): {france_bbox}")
 
     return download_overture_with_duckdb(france_bbox, output_file)  
 
@@ -160,7 +177,7 @@ def add_h3_to_overture(input_file, output_file, h3_resolution=7):
     """
     import numpy as np
 
-    print(f"Adding H3 indices at resolution {h3_resolution}...")
+    logger.info(f"Adding H3 indices at resolution {h3_resolution}...")
 
     con = duckdb.connect()
     con.execute("INSTALL spatial;")
@@ -189,9 +206,9 @@ def add_h3_to_overture(input_file, output_file, h3_resolution=7):
     # Save
     df.to_parquet(output_file, index=False)
 
-    print(f"✓ Added H3 indices to {len(df)} features")
-    print(f"✓ Spans {df['h3_index'].nunique()} H3 cells")
-    print(f"✓ Output: {output_file}")
+    logger.info(f"✓ Added H3 indices to {len(df)} features")
+    logger.info(f"✓ Spans {df['h3_index'].nunique()} H3 cells")
+    logger.info(f"✓ Output: {output_file}")
 
     con.close()
     return df
@@ -206,8 +223,8 @@ def partition_by_h3_index(input_file, output_dir, country_code="FRA"):
         output_dir: Output directory for partitions
         country_code: Country code for naming (optional)
     """
-    print("Partitioning by H3 index...")
-    
+    logger.info("Partitioning by H3 index...")
+
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
     
@@ -223,9 +240,9 @@ def partition_by_h3_index(input_file, output_dir, country_code="FRA"):
         
         group.to_parquet(partition_file, index=False)
         partitions_created += 1
-    
-    print(f"✓ Created {partitions_created} partition files in {output_dir}/{country_code}/")
-    
+
+    logger.info(f"✓ Created {partitions_created} partition files in {output_dir}/{country_code}/")
+
     # Create index file (like your Azure metadata)
     create_partition_index(output_path, country_code, df)
     
@@ -249,8 +266,8 @@ def create_partition_index(base_dir, country_code, df):
     index_file = base_dir / country_code / 'partition_index.json'
     with open(index_file, 'w') as f:
         json.dump(index_data, f, indent=2)
-    
-    print(f"✓ Created partition index: {index_file}")
+
+    logger.info(f"✓ Created partition index: {index_file}")
 
 
 def query_partitioned_data(partition_dir, bbox, country_code="FRA"):
@@ -265,11 +282,11 @@ def query_partitioned_data(partition_dir, bbox, country_code="FRA"):
     Returns:
         GeoDataFrame with results
     """
-    print("Querying partitioned data...")
-    
+    logger.info("Querying partitioned data...")
+
     # Step 1: Get H3 indices that cover the bbox
     h3_indices = get_h3_indices_for_bbox(bbox, resolution=7)
-    print(f"✓ Identified {len(h3_indices)} H3 cells covering bbox")
+    logger.info(f"✓ Identified {len(h3_indices)} H3 cells covering bbox")
     
     # Step 2: Construct parquet file paths
     partition_path = Path(partition_dir) / country_code
@@ -280,10 +297,10 @@ def query_partitioned_data(partition_dir, bbox, country_code="FRA"):
     
     # Filter to existing files
     existing_files = [f for f in parquet_files if Path(f).exists()]
-    print(f"✓ Found {len(existing_files)} partition files with data")
-    
+    logger.info(f"✓ Found {len(existing_files)} partition files with data")
+
     if not existing_files:
-        print("⚠ No data found for this bbox")
+        logger.warning("⚠ No data found for this bbox")
         return None
     
     # Step 3: Query using DuckDB with spatial intersection
@@ -313,8 +330,8 @@ def query_partitioned_data(partition_dir, bbox, country_code="FRA"):
     """
 
     result = con.execute(query).fetchdf()
-    print(f"✓ Retrieved {len(result)} features")
-    
+    logger.info(f"✓ Retrieved {len(result)} features")
+
     con.close()
     return result
 
@@ -493,7 +510,7 @@ def benchmark_direct_duckdb_query(parquet_file, bbox, bbox_name):
         "timestamp": datetime.now().isoformat()
     }
 
-    print(f"✓ {bbox_name}: {record_count} records, {runtime_seconds:.4f}s, {peak_memory_mb:.2f}MB")
+    logger.info(f"✓ {bbox_name}: {record_count} records, {runtime_seconds:.4f}s, {peak_memory_mb:.2f}MB")
 
     return benchmark_result
 
@@ -509,15 +526,15 @@ def benchmark_all_direct_queries(parquet_file, output_json="benchmark_direct_que
     Returns:
         list: All benchmark results
     """
-    print("\n" + "="*70)
-    print("BENCHMARK 1: Direct DuckDB Queries (No Partitioning)")
-    print("="*70 + "\n")
+    logger.info("\n" + "="*70)
+    logger.info("BENCHMARK 1: Direct DuckDB Queries (No Partitioning)")
+    logger.info("="*70 + "\n")
 
     bboxes = create_benchmark_bboxes()
     results = []
 
     for bbox_name, bbox_info in bboxes.items():
-        print(f"Querying {bbox_name}...", end=" ")
+        logger.info(f"Querying {bbox_name}...")
         result = benchmark_direct_duckdb_query(parquet_file, bbox_info["bbox"], bbox_name)
         results.append(result)
 
@@ -525,7 +542,7 @@ def benchmark_all_direct_queries(parquet_file, output_json="benchmark_direct_que
     with open(output_json, 'w') as f:
         json.dump(results, f, indent=2)
 
-    print(f"\n✓ Results saved to {output_json}\n")
+    logger.info(f"\n✓ Results saved to {output_json}\n")
     return results
 
 
@@ -535,7 +552,7 @@ def partition_data_for_h3_resolution(parquet_file, h3_resolution, output_dir="ov
 
     Args:
         parquet_file: Path to the input parquet file
-        h3_resolution: H3 resolution level (5, 7, or 9)
+        h3_resolution: H3 resolution level (3, 5, or 7)
         output_dir: Base output directory for partitions
 
     Returns:
@@ -546,7 +563,21 @@ def partition_data_for_h3_resolution(parquet_file, h3_resolution, output_dir="ov
     partition_dir = Path(output_dir) / f"h3_resolution_{h3_resolution}"
     partition_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"  Partitioning for H3 resolution {h3_resolution}...", end=" ")
+    # Check if partitions already exist
+    index_file = partition_dir / 'partition_index.json'
+    if index_file.exists():
+        logger.info(f"  Partitions for H3 resolution {h3_resolution} already exist. Skipping...")
+        with open(index_file, 'r') as f:
+            index_data = json.load(f)
+        return {
+            "h3_resolution": h3_resolution,
+            "partition_dir": str(partition_dir),
+            "num_partitions": index_data['num_partitions'],
+            "num_records": index_data['num_records'],
+            "skipped": True
+        }
+
+    logger.info(f"  Partitioning for H3 resolution {h3_resolution}...")
 
     con = duckdb.connect()
     con.execute("INSTALL spatial;")
@@ -592,21 +623,21 @@ def partition_data_for_h3_resolution(parquet_file, h3_resolution, output_dir="ov
         'h3_indices': h3_indices
     }
 
-    index_file = partition_dir / 'partition_index.json'
     with open(index_file, 'w') as f:
         json.dump(index_data, f, indent=2)
 
-    print(f"{num_partitions} partitions created")
+    logger.info(f"{num_partitions} partitions created")
 
     return {
         "h3_resolution": h3_resolution,
         "partition_dir": str(partition_dir),
         "num_partitions": num_partitions,
-        "num_records": len(df)
+        "num_records": len(df),
+        "skipped": False
     }
 
 
-def create_h3_partitions_all_resolutions(parquet_file, resolutions=[5, 7, 9], output_dir="overture_partitioned"):
+def create_h3_partitions_all_resolutions(parquet_file, resolutions=[3, 5, 7], output_dir="overture_partitioned"):
     """
     Create partitions for all specified H3 resolutions
 
@@ -618,9 +649,9 @@ def create_h3_partitions_all_resolutions(parquet_file, resolutions=[5, 7, 9], ou
     Returns:
         dict: Metadata for all partitions
     """
-    print("\n" + "="*70)
-    print(f"CREATING PARTITIONS FOR H3 RESOLUTIONS: {resolutions}")
-    print("="*70 + "\n")
+    logger.info("\n" + "="*70)
+    logger.info(f"CREATING PARTITIONS FOR H3 RESOLUTIONS: {resolutions}")
+    logger.info("="*70 + "\n")
 
     partition_metadata = {}
 
@@ -628,7 +659,7 @@ def create_h3_partitions_all_resolutions(parquet_file, resolutions=[5, 7, 9], ou
         metadata = partition_data_for_h3_resolution(parquet_file, resolution, output_dir)
         partition_metadata[f"resolution_{resolution}"] = metadata
 
-    print("\n✓ All partitions created\n")
+    logger.info("\n✓ All partitions created or already existed\n")
     return partition_metadata
 
 
@@ -663,8 +694,8 @@ def get_optimal_h3_resolution(bbox, target_cells=10):
     # Convert GeoJSON to H3Shape
     bbox_h3shape = h3.geo_to_h3shape(bbox_geo)
 
-    resolutions = [5, 7, 9]
-    best_resolution = 5
+    resolutions = [3, 5, 7]
+    best_resolution = 3
     best_diff = float('inf')
 
     for resolution in resolutions:
@@ -802,9 +833,9 @@ def benchmark_all_partitioned_queries(partition_dir, output_json="benchmark_part
     Returns:
         list: All benchmark results
     """
-    print("\n" + "="*70)
-    print("BENCHMARK 2: Partitioned Queries with Optimal H3 Resolution")
-    print("="*70 + "\n")
+    logger.info("\n" + "="*70)
+    logger.info("BENCHMARK 2: Partitioned Queries with Optimal H3 Resolution")
+    logger.info("="*70 + "\n")
 
     bboxes = create_benchmark_bboxes()
     results = []
@@ -813,16 +844,16 @@ def benchmark_all_partitioned_queries(partition_dir, output_json="benchmark_part
         bbox = bbox_info["bbox"]
         optimal_resolution = get_optimal_h3_resolution(bbox, target_cells=10)
 
-        print(f"Querying {bbox_name} (optimal H3 resolution: {optimal_resolution})...", end=" ")
+        logger.info(f"Querying {bbox_name} (optimal H3 resolution: {optimal_resolution})...")
         result = benchmark_partitioned_query(partition_dir, bbox, optimal_resolution, bbox_name)
         results.append(result)
-        print(f"{result['record_count']} records, {result['runtime_seconds']:.4f}s, {result['memory_used_mb']:.2f}MB")
+        logger.info(f"{result['record_count']} records, {result['runtime_seconds']:.4f}s, {result['memory_used_mb']:.2f}MB")
 
     # Save results to JSON
     with open(output_json, 'w') as f:
         json.dump(results, f, indent=2)
 
-    print(f"\n✓ Results saved to {output_json}\n")
+    logger.info(f"\n✓ Results saved to {output_json}\n")
     return results
 
 
@@ -835,9 +866,9 @@ def create_benchmark_summary(direct_results, partitioned_results, summary_json="
         partitioned_results: Results from benchmark_all_partitioned_queries
         summary_json: Output JSON file for summary
     """
-    print("\n" + "="*70)
-    print("BENCHMARK SUMMARY")
-    print("="*70 + "\n")
+    logger.info("\n" + "="*70)
+    logger.info("BENCHMARK SUMMARY")
+    logger.info("="*70 + "\n")
 
     summary = {
         "generated_at": datetime.now().isoformat(),
@@ -874,25 +905,25 @@ def create_benchmark_summary(direct_results, partitioned_results, summary_json="
         summary["comparison"].append(comparison)
 
         # Print summary
-        print(f"{bbox_name}:")
-        print(f"  Direct: {direct['runtime_seconds']:.4f}s ({direct['memory_used_mb']:.2f}MB)")
-        print(f"  Partitioned: {partitioned['runtime_seconds']:.4f}s ({partitioned['memory_used_mb']:.2f}MB)")
+        logger.info(f"{bbox_name}:")
+        logger.info(f"  Direct: {direct['runtime_seconds']:.4f}s ({direct['memory_used_mb']:.2f}MB)")
+        logger.info(f"  Partitioned: {partitioned['runtime_seconds']:.4f}s ({partitioned['memory_used_mb']:.2f}MB)")
         if speedup != float('inf'):
-            print(f"  Speedup: {speedup:.2f}x")
-        print()
+            logger.info(f"  Speedup: {speedup:.2f}x")
+        logger.info("")
 
     # Save summary to JSON
     with open(summary_json, 'w') as f:
         json.dump(summary, f, indent=2)
 
-    print(f"✓ Summary saved to {summary_json}\n")
+    logger.info(f"✓ Summary saved to {summary_json}\n")
     return summary
 
 
 def complete_benchmark_workflow(parquet_file="france_buildings.parquet", partition_dir="overture_partitioned"):
     """
     Run complete benchmarking workflow:
-    1. Create partitions for H3 resolutions 5, 7, 9
+    1. Create partitions for H3 resolutions 3, 5, 7
     2. Benchmark direct DuckDB queries on 5 bbox sizes
     3. Benchmark partitioned queries with optimal H3 resolution
     4. Generate comprehensive summary
@@ -901,84 +932,84 @@ def complete_benchmark_workflow(parquet_file="france_buildings.parquet", partiti
         parquet_file: Path to france_buildings.parquet
         partition_dir: Base directory for partitions
     """
-    print("\n" + "="*70)
-    print("COMPLETE BENCHMARKING WORKFLOW")
-    print("="*70)
+    logger.info("\n" + "="*70)
+    logger.info("COMPLETE BENCHMARKING WORKFLOW")
+    logger.info("="*70)
 
     # Step 1: Create partitions
-    print("\nStep 1: Creating H3 partitions (resolutions 5, 7, 9)...")
-    create_h3_partitions_all_resolutions(parquet_file, [5, 7, 9], partition_dir)
+    logger.info("\nStep 1: Creating H3 partitions (resolutions 3, 5, 7)...")
+    create_h3_partitions_all_resolutions(parquet_file, [3, 5, 7], partition_dir)
 
     # Step 2: Benchmark direct queries
-    print("\nStep 2: Benchmarking direct DuckDB queries...")
+    logger.info("\nStep 2: Benchmarking direct DuckDB queries...")
     direct_results = benchmark_all_direct_queries(parquet_file)
 
     # Step 3: Benchmark partitioned queries
-    print("\nStep 3: Benchmarking partitioned queries with optimal H3 resolution...")
+    logger.info("\nStep 3: Benchmarking partitioned queries with optimal H3 resolution...")
     partitioned_results = benchmark_all_partitioned_queries(partition_dir)
 
     # Step 4: Create summary
-    print("\nStep 4: Creating benchmark summary...")
+    logger.info("\nStep 4: Creating benchmark summary...")
     summary = create_benchmark_summary(direct_results, partitioned_results)
 
-    print("="*70)
-    print("✓ BENCHMARKING COMPLETE")
-    print("="*70)
-    print("\nGenerated files:")
-    print("  • benchmark_direct_queries.json")
-    print("  • benchmark_partitioned_queries.json")
-    print("  • benchmark_summary.json\n")
+    logger.info("="*70)
+    logger.info("✓ BENCHMARKING COMPLETE")
+    logger.info("="*70)
+    logger.info("\nGenerated files:")
+    logger.info("  • benchmark_direct_queries.json")
+    logger.info("  • benchmark_partitioned_queries.json")
+    logger.info("  • benchmark_summary.json\n")
 
 
 def complete_workflow_example():
     """
     Complete workflow from download to query
     """
-    print("\n" + "="*70)
-    print("COMPLETE WORKFLOW: Overture Maps → H3 Partitioning → Query")
-    print("="*70 + "\n")
-    
+    logger.info("\n" + "="*70)
+    logger.info("COMPLETE WORKFLOW: Overture Maps → H3 Partitioning → Query")
+    logger.info("="*70 + "\n")
+
     # Define area: Small area in Paris (from your presentation)
     paris_bbox = (2.30, 48.85, 2.35, 48.87)
-    
+
     # Step 1: Download Overture data
-    print("\n--- Step 1: Download Overture Maps Data ---")
+    logger.info("\n--- Step 1: Download Overture Maps Data ---")
     raw_file = "overture_paris_raw.parquet"
     download_overture_with_duckdb(paris_bbox, raw_file)
-    print(f"→ Data downloaded to {raw_file}")
-    
+    logger.info(f"→ Data downloaded to {raw_file}")
+
     # Step 2: Add H3 indices
-    print("\n--- Step 2: Add H3 Spatial Indices ---")
+    logger.info("\n--- Step 2: Add H3 Spatial Indices ---")
     h3_file = "overture_paris_with_h3.parquet"
     # df = add_h3_to_overture(raw_file, h3_file, h3_resolution=7)
-    print(f"→ H3 indices added, saved to {h3_file}")
-    
+    logger.info(f"→ H3 indices added, saved to {h3_file}")
+
     # Step 3: Partition by H3
-    print("\n--- Step 3: Partition Data by H3 Index ---")
+    logger.info("\n--- Step 3: Partition Data by H3 Index ---")
     partition_dir = "overture_partitioned"
     partition_by_h3_index(h3_file, partition_dir, country_code="FRA")
-    print(f"→ Data partitioned in {partition_dir}/FRA/")
-    
+    logger.info(f"→ Data partitioned in {partition_dir}/FRA/")
+
     # Step 4: Query using your workflow
-    print("\n--- Step 4: Query Using Bounding Box ---")
+    logger.info("\n--- Step 4: Query Using Bounding Box ---")
     query_bbox = (2.32, 48.86, 2.34, 48.87)
     result = query_partitioned_data(partition_dir, query_bbox, country_code="FRA")
-    print(f"→ Query complete")
-    
-    print("\n" + "="*70)
-    print("✓ Workflow Complete!")
-    print("="*70)
-    print("\nYour workflow now works with:")
-    print("  • European Cadastral Data (licensed, high quality)")
-    print("  • Overture Maps (open, global coverage)")
-    print("  • Any other GeoParquet dataset\n")
+    logger.info(f"→ Query complete")
+
+    logger.info("\n" + "="*70)
+    logger.info("✓ Workflow Complete!")
+    logger.info("="*70)
+    logger.info("\nYour workflow now works with:")
+    logger.info("  • European Cadastral Data (licensed, high quality)")
+    logger.info("  • Overture Maps (open, global coverage)")
+    logger.info("  • Any other GeoParquet dataset\n")
 
 
 def compare_with_existing_workflow():
     """
     Show how this integrates with your existing Azure-based workflow
     """
-    print("""
+    logger.info("""
     === INTEGRATION WITH YOUR EXISTING WORKFLOW ===
     
     Your Current Workflow (from presentation):
@@ -1032,7 +1063,8 @@ def compare_with_existing_workflow():
 if __name__ == "__main__":
     # Run the complete benchmarking workflow
     # Make sure france_buildings.parquet exists before running
+    # download_france_buildings("france_buildings.parquet")
     complete_benchmark_workflow(
-        parquet_file="paris_buildings.parquet",
+        parquet_file="france_buildings.parquet",
         partition_dir="overture_partitioned"
     )

@@ -5,4 +5,6 @@
 *.qgz
 data/
 overture*/
-
+log/
+__pycache__/
+output/
